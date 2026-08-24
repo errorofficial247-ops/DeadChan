@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>DeadChan</title>
+
+    <link
+        rel="stylesheet"
+        href="/style.css"
+    >
+
+</head>
+
+<body>
+
+<header>
+
+    <div class="logo">
+        ☠ <span>DeadChan</span>
+    </div>
+
+    <div class="online">
+        <i></i>
+        <b id="online">0</b> online
+    </div>
+
+    <button
+        id="menu"
+        class="menu"
+    >
+        ☰
+    </button>
+
+</header>
+
+
+<aside id="sidebar">
+
+    <h3>BOARDS</h3>
+
+    <button data-category="">
+        🏠 Todos
+    </button>
+
+    <button data-category="general">
+        💬 /general/
+    </button>
+
+    <button data-category="games">
+        🎮 /games/
+    </button>
+
+    <button data-category="tech">
+        💻 /tech/
+    </button>
+
+    <button data-category="anime">
+        🎨 /anime/
+    </button>
+
+    <button data-category="music">
+        🎵 /music/
+    </button>
+
+    <button data-category="offtopic">
+        💀 /offtopic/
+    </button>
+
+</aside>
+
+
+<main>
+
+    <section class="hero">
+
+        <div class="skull">
+            ☠
+        </div>
+
+        <h1>
+            Welcome to
+            <span>DeadChan</span>
+        </h1>
+
+        <p>
+            Um imageboard real,
+            com backend e database.
+        </p>
+
+        <button
+            id="newThread"
+            class="primary"
+        >
+            + Nova Thread
+        </button>
+
+    </section>
+
+
+    <section class="toolbar">
+
+        <input
+            id="search"
+            type="search"
+            placeholder="Pesquisar threads..."
+        >
+
+        <button id="refresh">
+            ↻ Atualizar
+        </button>
+
+    </section>
+
+
+    <section>
+
+        <div class="section-title">
+
+            <h2>
+                Threads
+            </h2>
+
+            <span id="threadCount">
+                0 threads
+            </span>
+
+        </div>
+
+        <div id="threads">
+
+            <div class="loading">
+                A carregar...
+            </div>
+
+        </div>
+
+    </section>
+
+</main>
+
+
+<!-- MODAL -->
+
+<div
+    id="modal"
+    class="modal"
+>
+
+    <div class="modal-box">
+
+        <button
+            id="closeModal"
+            class="close"
+        >
+            ×
+        </button>
+
+        <h2>
+            Nova Thread
+        </h2>
+
+        <label>
+            Categoria
+
+            <select id="category">
+
+                <option value="general">
+                    /general/
+                </option>
+
+                <option value="games">
+                    /games/
+                </option>
+
+                <option value="tech">
+                    /tech/
+                </option>
+
+                <option value="anime">
+                    /anime/
+                </option>
+
+                <option value="music">
+                    /music/
+                </option>
+
+                <option value="offtopic">
+                    /offtopic/
+                </option>
+
+            </select>
+
+        </label>
+
+
+        <label>
+            Nome
+
+            <input
+                id="username"
+                maxlength="40"
+                placeholder="Anonymous"
+            >
+
+        </label>
+
+
+        <label>
+            Título
+
+            <input
+                id="title"
+                maxlength="200"
+                placeholder="Título..."
+            >
+
+        </label>
+
+
+        <label>
+            Mensagem
+
+            <textarea
+                id="message"
+                maxlength="10000"
+                placeholder="Escreve a tua mensagem..."
+            ></textarea>
+
+        </label>
+
+
+        <button
+            id="publish"
+            class="primary full"
+        >
+            Publicar Thread
+        </button>
+
+        <p id="error"></p>
+
+    </div>
+
+</div>
+
+
+<script>
+
+const API = "/api";
+
+
+// ==========================================================
+// SESSION ID
+// ==========================================================
+
+let sessionId =
+    localStorage.getItem(
+        "deadchan_session"
+    );
+
+if (!sessionId) {
+
+    sessionId =
+        crypto.randomUUID();
+
+    localStorage.setItem(
+        "deadchan_session",
+        sessionId
+    );
+
+}
+
+
+// ==========================================================
+// API
+// ==========================================================
+
+async function api(
+    url,
+    options = {}
+) {
+
+    options.headers = {
+        "Content-Type":
+            "application/json",
+
+        "X-Session-ID":
+            sessionId,
+
+        ...(options.headers || {})
+    };
+
+    const response =
+        await fetch(
+            API + url,
+            options
+        );
+
+    const data =
+        await response.json();
+
+    if (!response.ok) {
+
+        throw new Error(
+            data.error ||
+            "Erro no servidor"
+        );
+
+    }
+
+    return data;
+
+}
+
+
+// ==========================================================
+// ONLINE REAL
+// ==========================================================
+
+async function heartbeat() {
+
+    try {
+
+        const data =
+            await api(
+                "/heartbeat",
+                {
+                    method: "POST"
+                }
+            );
+
+        document
+            .getElementById("online")
+            .textContent =
+                data.online;
+
+    } catch (error) {
+
+        document
+            .getElementById("online")
+            .textContent =
+                "?";
+
+    }
+
+}
+
+
+heartbeat();
+
+setInterval(
+    heartbeat,
+    15000
+);
+
+
+// ==========================================================
+// THREADS
+// ==========================================================
+
+let currentCategory = "";
+
+
+async function loadThreads() {
+
+    const container =
+        document.getElementById(
+            "threads"
+        );
+
+    container.innerHTML =
+        '<div class="loading">A carregar...</div>';
+
+    try {
+
+        let url =
+            "/threads";
+
+        if (currentCategory) {
+
+            url +=
+                "?category=" +
+                encodeURIComponent(
+                    currentCategory
+                );
+
+        }
+
+        const search =
+            document
+                .getElementById(
+                    "search"
+                )
+                .value
+                .trim();
+
+        if (search) {
+
+            url =
+                "/threads?search=" +
+                encodeURIComponent(
+                    search
+                );
+
+        }
+
+        const data =
+            await api(url);
+
+        document
+            .getElementById(
+                "threadCount"
+            )
+            .textContent =
+                `${data.threads.length} threads`;
+
+        if (!data.threads.length) {
+
+            container.innerHTML =
+                `<div class="empty">
+                    Nenhuma thread encontrada.
+                </div>`;
+
+            return;
+
+        }
+
+        container.innerHTML = "";
+
+        for (
+            const thread
+            of data.threads
+        ) {
+
+            container.appendChild(
+                createThread(
+                    thread
+                )
+            );
+
+        }
+
+    } catch (error) {
+
+        container.innerHTML =
+            `<div class="error">
+                Erro: ${escapeHtml(
+                    error.message
+                )}
+            </div>`;
+
+    }
+
+}
+
+
+// ==========================================================
+// CREATE THREAD ELEMENT
+// ==========================================================
+
+function createThread(thread) {
+
+    const article =
+        document.createElement(
+            "article"
+        );
+
+    article.className =
+        "thread";
+
+    const date =
+        new Date(
+            thread.created_at * 1000
+        );
+
+    article.innerHTML = `
+
+        <div class="thread-top">
+
+            <span>
+                <b>
+                    /${escapeHtml(
+                        thread.category
+                    )}/
+                </b>
+
+                · No. ${thread.id}
+            </span>
+
+            <span>
+                👁 ${thread.views}
+            </span>
+
+        </div>
+
+        <div class="post">
+
+            <div class="meta">
+
+                <span class="username">
+                    ${escapeHtml(
+                        thread.username
+                    )}
+                </span>
+
+                <span class="green"></span>
+
+                <span>
+                    ${date.toLocaleString()}
+                </span>
+
+            </div>
+
+            <h3>
+                ${escapeHtml(
+                    thread.title
+                )}
+            </h3>
+
+            <p>
+                ${escapeHtml(
+                    thread.message
+                )}
+            </p>
+
+        </div>
+
+        <div class="actions">
+
+            <button
+                data-open="${thread.id}"
+            >
+                [ Abrir ]
+            </button>
+
+            <button
+                data-reply="${thread.id}"
+            >
+                [ Responder ]
+            </button>
+
+        </div>
+
+    `;
+
+    return article;
+
+}
+
+
+// ==========================================================
+// ESCAPE HTML
+// ==========================================================
+
+function escapeHtml(value) {
+
+    const div =
+        document.createElement(
+            "div"
+        );
+
+    div.textContent =
+        value;
+
+    return div.innerHTML;
+
+}
+
+
+// ==========================================================
+// CATEGORIAS
+// ==========================================================
+
+document
+    .querySelectorAll(
+        "[data-category]"
+    )
+    .forEach(
+        button => {
+
+            button.addEventListener(
+                "click",
+                () => {
+
+                    currentCategory =
+                        button.dataset.category;
+
+                    loadThreads();
+
+                    document
+                        .getElementById(
+                            "sidebar"
+                        )
+                        .classList.remove(
+                            "open"
+                        );
+
+                }
+            );
+
+        }
+    );
+
+
+// ==========================================================
+// PESQUISA
+// ==========================================================
+
+let searchTimer;
+
+document
+    .getElementById(
+        "search"
+    )
+    .addEventListener(
+        "input",
+        () => {
+
+            clearTimeout(
+                searchTimer
+            );
+
+            searchTimer =
+                setTimeout(
+                    loadThreads,
+                    300
+                );
+
+        }
+    );
+
+
+// ==========================================================
+// REFRESH
+// ==========================================================
+
+document
+    .getElementById(
+        "refresh"
+    )
+    .addEventListener(
+        "click",
+        loadThreads
+    );
+
+
+// ==========================================================
+// MENU MOBILE
+// ==========================================================
+
+document
+    .getElementById(
+        "menu"
+    )
+    .addEventListener(
+        "click",
+        () => {
+
+            document
+                .getElementById(
+                    "sidebar"
+                )
+                .classList.toggle(
+                    "open"
+                );
+
+        }
+    );
+
+
+// ==========================================================
+// MODAL
+// ==========================================================
+
+const modal =
+    document.getElementById(
+        "modal"
+    );
+
+
+document
+    .getElementById(
+        "newThread"
+    )
+    .addEventListener(
+        "click",
+        () => {
+
+            modal.classList.add(
+                "show"
+            );
+
+        }
+    );
+
+
+document
+    .getElementById(
+        "closeModal"
+    )
+    .addEventListener(
+        "click",
+        () => {
+
+            modal.classList.remove(
+                "show"
+            );
+
+        }
+    );
+
+
+// ==========================================================
+// PUBLICAR
+// ==========================================================
+
+document
+    .getElementById(
+        "publish"
+    )
+    .addEventListener(
+        "click",
+        async () => {
+
+            const category =
+                document
+                    .getElementById(
+                        "category"
+                    )
+                    .value;
+
+            const username =
+                document
+                    .getElementById(
+                        "username"
+                    )
+                    .value
+                    .trim()
+                    ||
+                    "Anonymous";
+
+            const title =
+                document
+                    .getElementById(
+                        "title"
+                    )
+                    .value
+                    .trim();
+
+            const message =
+                document
+                    .getElementById(
+                        "message"
+                    )
+                    .value
+                    .trim();
+
+            const error =
+                document
+                    .getElementById(
+                        "error"
+                    );
+
+            error.textContent = "";
+
+            if (!title || !message) {
+
+                error.textContent =
+                    "Preenche o título e a mensagem.";
+
+                return;
+
+            }
+
+            try {
+
+                await api(
+                    "/threads",
+                    {
+                        method: "POST",
+
+                        body:
+                            JSON.stringify({
+                                category,
+                                username,
+                                title,
+                                message
+                            })
+                    }
+                );
+
+                document
+                    .getElementById(
+                        "title"
+                    )
+                    .value = "";
+
+                document
+                    .getElementById(
+                        "message"
+                    )
+                    .value = "";
+
+                modal.classList.remove(
+                    "show"
+                );
+
+                loadThreads();
+
+            } catch (err) {
+
+                error.textContent =
+                    err.message;
+
+            }
+
+        }
+    );
+
+
+// ==========================================================
+// ABRIR / RESPONDER
+// ==========================================================
+
+document
+    .getElementById(
+        "threads"
+    )
+    .addEventListener(
+        "click",
+        async event => {
+
+            const open =
+                event.target.dataset.open;
+
+            const reply =
+                event.target.dataset.reply;
+
+            if (open) {
+
+                await openThread(
+                    open
+                );
+
+            }
+
+            if (reply) {
+
+                const message =
+                    prompt(
+                        "Resposta:"
+                    );
+
+                if (!message) {
+                    return;
+                }
+
+                try {
+
+                    await api(
+                        `/thread/${reply}/posts`,
+                        {
+                            method: "POST",
+
+                            body:
+                                JSON.stringify({
+                                    message,
+                                    username:
+                                        "Anonymous"
+                                })
+                        }
+                    );
+
+                    alert(
+                        "Resposta publicada."
+                    );
+
+                } catch (error) {
+
+                    alert(
+                        error.message
+                    );
+
+                }
+
+            }
+
+        }
+    );
+
+
+async function openThread(id) {
+
+    try {
+
+        const data =
+            await api(
+                `/thread/${id}`
+            );
+
+        let text =
+            `${data.thread.title}\n\n`;
+
+        text +=
+            data.thread.message;
+
+        if (data.posts.length) {
+
+            text +=
+                "\n\n--- RESPOSTAS ---\n";
+
+            for (
+                const post
+                of data.posts
+            ) {
+
+                text +=
+                    `\n${post.username}: ` +
+                    post.message;
+
+            }
+
+        }
+
+        alert(text);
+
+    } catch (error) {
+
+        alert(
+            error.message
+        );
+
+    }
+
+}
+
+
+// ==========================================================
+// START
+// ==========================================================
+
+loadThreads();
+
+</script>
+
+</body>
+</html>
